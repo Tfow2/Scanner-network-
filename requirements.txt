@@ -1,0 +1,4 @@
+%pip install python-nmap requests beautifulsoup4 ipywidgets matplotlib
+# Install Nmap system package
+!apt-get update
+!apt-get install -y nmap
