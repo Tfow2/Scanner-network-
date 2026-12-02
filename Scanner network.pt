@@ -1,0 +1,297 @@
+import nmap
+import socket
+import sys
+import requests
+import io
+import base64
+from urllib.parse import urlparse
+from bs4 import BeautifulSoup
+import ipywidgets as widgets
+from IPython.display import display, HTML
+import matplotlib.pyplot as plt
+
+# --- CONFIGURATION GRAPHIQUE CYBERPUNK HUD (CSS) ---
+STYLE_CYBER = """
+<style>
+    .cyber-panel {
+        background-color: #0d0f12 !important;
+        border: 2px solid #00f3ff !important;
+        border-radius: 8px !important;
+        padding: 25px !important;
+        box-shadow: 0 0 20px rgba(0, 243, 255, 0.25) !important;
+        font-family: 'Courier New', Courier, monospace !important;
+    }
+    .cyber-title {
+        color: #00f3ff !important;
+        text-shadow: 0 0 10px #00f3ff;
+        font-weight: bold;
+        letter-spacing: 2px;
+        text-align: center;
+        margin-bottom: 20px;
+    }
+    .cyber-text {
+        color: #00ff66 !important;
+        font-size: 13px !important;
+        line-height: 1.6 !important;
+    }
+    .cyber-warn {
+        color: #ffaa00 !important;
+        text-shadow: 0 0 5px #ffaa00;
+        font-weight: bold;
+    }
+    .cyber-crit {
+        color: #ff0055 !important;
+        text-shadow: 0 0 8px #ff0055;
+        font-weight: bold;
+    }
+</style>
+"""
+display(HTML(STYLE_CYBER))
+
+def extraire_domaine_propre(url):
+    if not url.startswith(('http://', 'https://')):
+        url = 'https://' + url
+    netloc = urlparse(url).netloc
+    domaine_racine = netloc[4:] if netloc.startswith('www.') else netloc
+    return netloc, domaine_racine
+
+def generer_graphe_score(score):
+    """Génère le graphique de résistance circulaire Cyberpunk néon autonome."""
+    plt.figure(figsize=(3.5, 3.5), facecolor='#0d0f12')
+    ax = plt.subplot(projection='polar')
+
+    valeur_angle = (score / 100) * 2 * 3.14159
+    couleur_charge = '#00ff66' if score > 75 else ('#ffaa00' if score > 45 else '#ff0055')
+
+    # Dessin des arcs
+    ax.barh(0, valeur_angle, color=couleur_charge, height=0.2, edgecolor=couleur_charge, linewidth=2)
+    ax.barh(0, 2 * 3.14159, color='#1a1f26', height=0.2, zorder=0)
+
+    ax.set_ylim(-0.5, 0.5)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.spines['polar'].set_visible(False)
+
+    # Incrustation des étiquettes de données
+    plt.text(0, -0.1, f"{int(score)}%", color='#00f3ff', fontsize=22,
+             weight='bold', ha='center', va='center', fontfamily='monospace',
+             bbox=dict(facecolor='#0d0f12', edgecolor='none', pad=10))
+    plt.text(0, -0.4, "RÉSISTANCE", color='#ffffff', fontsize=8, ha='center', va='center', fontfamily='monospace')
+
+    # Encodage en base64 pour insertion HTML directe
+    buf = io.BytesIO()
+    plt.savefig(buf, format='png', bbox_inches='tight', facecolor='#0d0f12', dpi=100)
+    buf.seek(0)
+    img_base64 = base64.b64encode(buf.read()).decode('utf-8')
+    plt.close()
+    return f"""<img src=\"data:image/png;base64,{img_base64}\" style=\"display:block; margin:auto; border:1px solid #1a1f26; border-radius:50%; box-shadow:0 0 10px rgba(0,243,255,0.1);\">"""
+
+def handle_request_error(e, context_message):
+    if isinstance(e, requests.exceptions.Timeout):
+        display(HTML(f"    <span class='cyber-warn'>[ATTENTION] Délai d'attente dépassé pour {context_message}. La cible pourrait être lente ou protégée.</span>"))
+    elif isinstance(e, requests.exceptions.ConnectionError):
+        display(HTML(f"    <span class='cyber-crit'>[ERREUR] Connexion réseau impossible pour {context_message}. Vérifiez l'URL ou votre connectivité.</span>"))
+    else:
+        display(HTML(f"    <span class='cyber-crit'>[ERREUR] Une erreur inattendue est survenue pour {context_message}: {e}</span>"))
+
+def executer_framework_global(url_initiale, out_widget):
+    with out_widget:
+        out_widget.clear_output()
+        if not url_initiale:
+            display(HTML("<span class='cyber-crit'>[!] ERREUR : URL cible manquante.</span>"))
+            return
+
+        # Algorithme de calcul du score de résistance
+        score_total = 100.0
+
+        domaine_complet, domaine_racine = extraire_domaine_propre(url_initiale)
+        display(HTML(f"<div class='cyber-title'>⚡ ENGAGEMENT DE L'AUDIT SÉCURITÉ UNIFIÉ : {domaine_complet} ⚡</div>"))
+
+        try:
+            ip_principale = socket.gethostbyname(domaine_complet)
+            print(f"[+] Résolution DNS validée. Node IP Physique : {ip_principale}\n")
+        except socket.gaierror:
+            display(HTML("<span class='cyber-crit'>[!] ERREUR CRITIQUE : Résolution DNS impossible sur cette cible.</span>"))
+            return
+
+        # --- SÉQUENCE 01 : Scan spectral (Nmap Furtif & CVE) ---
+        display(HTML("<span class='cyber-text'><b>[*] SÉQUENCE 01 : Scan de vulnérabilités logicielles (Nmap / CVE)...</b></span>"))
+        nm = nmap.PortScanner()
+        try:
+            nm.scan(ip_principale, arguments='-p 80,443 -sV -f -T3 --script=vuln,exploit')
+            if ip_principale in nm.all_hosts():
+                for protocole in nm[ip_principale].all_protocols():
+                    for port in sorted(nm[ip_principale][protocole].keys()):
+                        info = nm[ip_principale][protocole][port]
+                        print(f"    -> Port {port} ({info['name']}) | Logiciel : {info['product']} v{info['version']}")
+                        if 'script' in info:
+                            for script_name, output in info['script'].items():
+                                display(HTML(f"    <span class='cyber-crit'>[VULNÉRABILITÉ] Détectée via {script_name}</span>"))
+                                print(f"    {output}")
+                                score_total -= 25.0
+            else:
+                print("    [-] Requêtes spectrales directes bloquées (Pare-feu / Protection active).")
+        except nmap.PortScannerError as e:
+            display(HTML(f"    <span class='cyber-warn'>[!] Alerte dysfonctionnement Nmap : Erreur de scan - {e}</span>"))
+        except socket.error as e:
+            display(HTML(f"    <span class='cyber-crit'>[!] Alerte dysfonctionnement Nmap : Erreur réseau sous-jacente - {e}</span>"))
+        except Exception as e: # Catch any other unexpected errors
+            display(HTML(f"    <span class='cyber-crit'>[!] Alerte dysfonctionnement Nmap : Erreur inattendue - {e}</span>"))
+
+        # --- SÉQUENCE 02 : Forage de fichiers sensibles ---
+        display(HTML("<br><span class='cyber-text'><b>[*] SÉQUENCE 02 : Recherche de fuites de données et dossiers critiques...</b></span>"))
+        fichiers_tests = ['.env', 'config.php', 'wp-config.php', '.git/HEAD', 'backup.sql', 'db.sql', 'admin/', 'login.php']
+        url_base_propre = url_initiale.rstrip('/')
+
+        for fichier in fichiers_tests:
+            url_test = f"{url_base_propre}/{fichier}"
+            try:
+                reponse = requests.head(url_test, timeout=4, allow_redirects=False)
+                if reponse.status_code == 200:
+                    display(HTML(f"    <span class='cyber-crit'>[CRITIQUE] Segment non protégé détecté : /{fichier} (Fuite)</span>"))
+                    score_total -= 20.0
+                elif reponse.status_code == 403:
+                    print(f"    [+] Sécurisé : /{fichier} (Refus d'accès contrôlé)")
+            except (requests.exceptions.RequestException, requests.exceptions.Timeout) as e:
+                handle_request_error(e, f"l'accès au fichier {fichier}")
+            except Exception as e: # Catch any other unexpected errors
+                display(HTML(f"    <span class='cyber-crit'>[ERREUR] Une erreur inattendue est survenue lors du test de {fichier}: {e}</span>"))
+
+        # --- SÉQUENCE 03 : Analyse des boucliers HTTP ---
+        display(HTML("<br><span class='cyber-text'><b>[*] SÉQUENCE 03 : Évaluation du système d'en-têtes HTTP de sécurité...</b></b></span>"))
+        try:
+            reponse = requests.get(url_initiale, timeout=4)
+            headers = reponse.headers
+            en_tetes = {
+                'Content-Security-Policy': 'Failles XSS (Injections)',
+                'X-Frame-Options': 'Clickjacking (Vols de clics)',
+                'X-Content-Type-Options': 'Exécutions de codes masqués',
+                'Strict-Transport-Security': 'Flux de chiffrement SSL/TLS force'
+            }
+            csp_present = False
+            for header, description in en_tetes.items():
+                if header == 'Content-Security-Policy':
+                    if header in headers:
+                        csp_present = True
+                        csp_value = headers[header].lower() # Convert to lower case for case-insensitive check
+                        display(HTML(f"    [OK] Composant actif : <span class='cyber-text'>{header}</span>"))
+                        display(HTML(f"    <span class='cyber-text'>    -> Valeur CSP : <i>{headers[header]}</i></span>")) # Display original case
+
+                        csp_issues = set() # Use a set to store unique issues and avoid duplicate penalties
+                        directives = [d.strip() for d in csp_value.split(';') if d.strip()]
+                        csp_directives_map = {}
+                        for d in directives:
+                            parts = d.split(' ', 1)
+                            if len(parts) > 1:
+                                csp_directives_map[parts[0]] = parts[1]
+                            else:
+                                csp_directives_map[parts[0]] = ''
+
+                        # Check for overly permissive 'default-src' or 'script-src'
+                        default_src = csp_directives_map.get('default-src', '')
+                        script_src = csp_directives_map.get('script-src', '')
+
+                        if 'none' in default_src or 'none' in script_src:
+                            # 'none' is generally good, but if combined with others might still be vulnerable.
+                            # For this basic check, assume 'none' is good unless other specific issues found.
+                            pass
+                        else:
+                            if '*' in default_src:
+                                csp_issues.add("default-src * (CSP trop permissif, permet tout par défaut).")
+                                score_total -= 25.0
+                            if '*' in script_src:
+                                csp_issues.add("script-src * (CSP trop permissif pour les scripts).")
+                                score_total -= 25.0
+
+                        # Check for unsafe keywords in script-src or default-src
+                        for directive_name in ['script-src', 'default-src']:
+                            directive_content = csp_directives_map.get(directive_name, '')
+                            if "'unsafe-inline'" in directive_content:
+                                csp_issues.add(f"'{directive_name}' contient 'unsafe-inline' (vulnérabilité XSS par scripts en ligne).")
+                                score_total -= 15.0
+                            if "'unsafe-eval'" in directive_content:
+                                csp_issues.add(f"'{directive_name}' contient 'unsafe-eval' (vulnérabilité XSS par eval()).")
+                                score_total -= 15.0
+                            if "data:" in directive_content:
+                                csp_issues.add(f"'{directive_name}' contient 'data:' URI (potentiel contournement XSS).")
+                                score_total -= 10.0
+
+                        # Check for missing critical directives (simpler check, if not already caught by permissive *)
+                        if not script_src and not default_src: # If neither script-src nor default-src is defined
+                            csp_issues.add("'script-src' ou 'default-src' manquant dans CSP (faible protection XSS).")
+                            score_total -= 10.0
+                        elif not script_src and 'none' not in default_src: # If script-src missing and default-src isn't strict
+                            csp_issues.add("'script-src' manquant dans CSP (faible protection XSS, default-src n'est pas 'none').")
+                            score_total -= 10.0
+
+                        if not csp_issues:
+                            display(HTML(f"    <span class='cyber-text'>    -> CSP semble bien configuré et robuste.</span>"))
+                        else:
+                            display(HTML(f"    <span class='cyber-crit'>[ALERTE CSP] :</span>"))
+                            for issue in csp_issues:
+                                display(HTML(f"    <span class='cyber-crit'>    - {issue}</span>"))
+
+                    else: # CSP header not found at all
+                        display(HTML(f"    <span class='cyber-warn'>[FAILLE POTENTIELLE] Bouclier absent : {header} ({description})</span>"))
+                        score_total -= 10.0
+                else: # For other headers
+                    if header in headers:
+                        display(HTML(f"    [OK] Composant actif : <span class='cyber-text'>{header}</span>"))
+                    else:
+                        display(HTML(f"    <span class='cyber-warn'>[FAILLE POTENTIELLE] Bouclier absent : {header} ({description})</span>"))
+                        score_total -= 10.0
+        except (requests.exceptions.RequestException, requests.exceptions.Timeout) as e:
+            handle_request_error(e, "l'évaluation des boucliers HTTP")
+        except Exception as e:
+            display(HTML(f"    <span class='cyber-crit'>[ERREUR] Une erreur inattendue est survenue lors de l'évaluation des boucliers HTTP: {e}</span>"))
+
+        # --- SÉQUENCE 04 : Structure des formulaires ---
+        display(HTML("<br><span class='cyber-text'><b>[*] SÉQUENCE 04 : Cartographie des champs et formulaires de saisie...</b></span>"))
+        try:
+            headers_bot = {'User-Agent': 'Mozilla/5.0 Cybersecurity-Audit-Bot'}
+            reponse = requests.get(url_initiale, headers=headers_bot, timeout=5)
+            soup = BeautifulSoup(reponse.text, 'html.parser')
+            formulaires = soup.find_all('form')
+            print(f"    [+] {len(formulaires)} formulaire(s) identifié(s) sur le nœud cible.")
+            for i, form in enumerate(formulaires, 1):
+                action = form.attrs.get('action', '')
+                methode = form.attrs.get('method', 'get').upper()
+                inputs = [inp.attrs.get('name') for inp in form.find_all('input') if inp.attrs.get('name')]
+                print(f"       -> Form #{i} | Action : '{action}' | Méthode : {methode} | Inputs : {inputs}")
+                if action.startswith('http://'):
+                    display(HTML("       <span class='cyber-crit'>[DANGER] Transaction de formulaire en HTTP non sécurisé !</span>"))
+                    score_total -= 15.0
+        except (requests.exceptions.RequestException, requests.exceptions.Timeout) as e:
+            handle_request_error(e, "la cartographie des formulaires")
+        except Exception as e:
+            display(HTML(f"    <span class='cyber-crit'>[ERREUR] Une erreur inattendue est survenue lors de la cartographie des formulaires: {e}</span>"))
+
+        # --- SÉQUENCE 05 : OSINT & Grid Global ---
+        display(HTML("<br><span class='cyber-text'><b>[*] SÉQUENCE 05 : Extraction de l'arbre réseau via le registre mondial de certificats...</b></b></span>"))
+        url_api = f"https://crt.sh/?q=%25.{domaine_racine}&output=json" # Fixed URL for crt.sh query
+        try:
+            reponse = requests.get(url_api, timeout=15)
+            if reponse.status_code == 200:
+                sous_domaines = set(nom for item in reponse.json() for nom in item['name_value'].split('\n') if nom.endswith(domaine_racine) and not nom.startswith('*'))
+                display(HTML(f"    [+] {len(sous_domaines)} branches cartographiées. Évaluation spectrale en direct : "))
+                for sd in sorted(sous_domaines):
+                    try:
+                        ip = socket.gethostbyname(sd)
+                        display(HTML(f"       -> <span class='cyber-warn'>[SERVEUR ACTIF]</span> {sd} ({ip})\n"))
+                    except socket.gaierror:
+                        display(HTML(f"       <span class='cyber-warn'>[!] Résolution DNS impossible pour le sous-domaine : {sd}</span>"))
+                    except Exception as e:
+                        display(HTML(f"       <span class='cyber-crit'>[ERREUR] Une erreur inattendue est survenue pour le sous-domaine {sd}: {e}</span>"))
+            else:
+                display(HTML(f"    <span class='cyber-warn'>[!] Base de données du Grid mondial indisponible ou réponse inattendue ({reponse.status_code}).</span>"))
+        except (requests.exceptions.RequestException, requests.exceptions.Timeout) as e:
+            handle_request_error(e, "l'extraction OSINT (registre mondial de certificats)")
+        except Exception as e:
+            display(HTML(f"    <span class='cyber-crit'>[ERREUR] Une erreur inattendue est survenue lors de l'extraction OSINT: {e}</span>"))
+
+        # Normalisation finale du score
+        score_final = max(0.0, min(100.0, score_total))
+
+        # --- ZONE D'AFFICHAGE DU COMPTEUR CIRCULAIRE ---
+        display(HTML("<br><br>"))
+        display(HTML(generer_graphe_score(score_final)))
